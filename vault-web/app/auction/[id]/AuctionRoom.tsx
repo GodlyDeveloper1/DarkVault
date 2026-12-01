@@ -47,8 +47,14 @@ import {
   verifyReceipt,
   type ListingText,
   type Receipt,
+  claimHashOf,
+  EVM_CHAINS,
+  isEvmAddress,
+  randomBytes32,
 } from "vault-core";
 import Countdown from "@/app/components/Countdown";
+import OnchainLot from "@/app/components/OnchainLot";
+import { connect as connectEvm, hasEvmWallet } from "@/lib/evmWallet";
 import PhotoGallery from "@/app/components/PhotoGallery";
 import Qr from "@/app/components/Qr";
 import PayLink from "@/app/components/PayLink";
@@ -311,6 +317,8 @@ export default function AuctionRoom({ initial, serverNow }: { initial: PublicAuc
   const paid = auction.paid === "mined" || auction.paid === "nothing-to-pay";
   const stage = auction.delivery?.stage;
 
+  // The winner sees the onchain lot in their own bid's panel, with the claim.
+  const wonOnchain = !!auction.delivery?.onchain && tickets.some((t) => !!views[t.bid_id]?.delivery?.onchain);
   return (
     <>
       <div className="room-head">
@@ -533,7 +541,7 @@ export default function AuctionRoom({ initial, serverNow }: { initial: PublicAuc
                   <b className="mono" id="stake-buyer">{formatCoins(buyerBond)} TAZ</b>
                   <p className="small muted">
                     Part of every deposit. Everyone who doesn&apos;t win gets it straight back. The winner loses it to the seller if they open a
-                    dispute and lose it{auction.delivery.kind === "digital" ? "" : auction.delivery.kind === "promise" ? ", or never say what they want" : ", or never say where to send the lot"}.
+                    dispute and lose it{auction.delivery.kind === "digital" || auction.delivery.kind === "onchain" ? "" : auction.delivery.kind === "promise" ? ", or never say what they want" : ", or never say where to send the lot"}.
                   </p>
                 </div>
               </div>
@@ -574,6 +582,7 @@ export default function AuctionRoom({ initial, serverNow }: { initial: PublicAuc
                 anyone who has it can act as the seller. Give bidders the {isPrivate ? "invite link" : "public link"} instead.{" "}
                 <Copy text={share} label={isPrivate ? "Copy the invite link" : "Copy the public link"} />
               </p>
+              {seller.onchain && <OnchainLot lot={seller.onchain} role="seller" funding={auction.state === "funding"} refresh={() => void refresh()} />}
               {auction.state === "funding" && seller.bond && <BondFunding bond={seller.bond} />}
               {seller.bond && auction.state !== "funding" && !seller.proceeds && (
                 <p className="small muted" id="bond-status" style={{ marginBottom: 8 }}>
@@ -647,6 +656,7 @@ export default function AuctionRoom({ initial, serverNow }: { initial: PublicAuc
 
         <div>
           {mounted && !cancelled && <ShareCard link={share} isPrivate={isPrivate} ready={!isPrivate || !!invite} open={auction.state === "open" || auction.state === "funding"} />}
+          {auction.delivery?.onchain && !seller && !wonOnchain && <OnchainLot lot={auction.delivery.onchain} role="public" refresh={() => void refresh()} />}
           {s2 && <VerifyResult auction={auction} tickets={tickets} />}
           <div className="card">
             <h3>The board</h3>
@@ -717,7 +727,16 @@ export default function AuctionRoom({ initial, serverNow }: { initial: PublicAuc
                 equal share of the network fee (about 0.00005 TAZ).
               </p>
             )}
-            {auction.delivery && (
+            {auction.delivery?.kind === "onchain" && (
+              <p className="muted small" style={{ margin: "10px 0 0" }} id="delivery-terms">
+                <strong style={{ color: "var(--text)" }}>Onchain lot.</strong> The seller is not paid at the close: the price is held until the
+                result is on chain and the lot can be claimed. The lot sits in a LotLocker contract; the Reactive Network opens the claim for the
+                address sealed in the winning bid, or sends it back to the seller. If the result isn&apos;t on chain within{" "}
+                {span(auction.delivery.deliver_seconds)}, the winner is refunded with the seller&apos;s bond. No disputes: the contract hands over
+                exactly what was locked.
+              </p>
+            )}
+            {auction.delivery && auction.delivery.kind !== "onchain" && (
               <p className="muted small" style={{ margin: "10px 0 0" }} id="delivery-terms">
                 <strong style={{ color: "var(--text)" }}>{auction.delivery.kind === "digital" ? "Digital lot." : auction.delivery.kind === "promise" ? "A promise." : "Physical lot."}</strong> The
                 seller is not paid at the close: the price is held until {auction.delivery.kind === "promise" ? "the promise is kept" : "the lot is handed over"}.{" "}
@@ -852,6 +871,10 @@ function BidForm({ auction, onPlaced, hasBids }: { auction: PublicAuction; onPla
   const required = fixed ?? (withPractice ? practiceCover : 0);
   // Ticked: deposit a round amount above the bid, so the site can't work the bid out from the deposit.
   const [hide, setHide] = useState(false);
+  // Onchain lots: the EVM address the lot goes to if this bid wins. Sealed: only its hash is sent.
+  const onchain = auction.delivery?.onchain ?? null;
+  const [evmTo, setEvmTo] = useState("");
+  const evmProblem = onchain && evmTo.trim() !== "" && !isEvmAddress(evmTo.trim()) ? "That is not an EVM address (0x and 40 hex characters)." : null;
 
   // A connected wallet's saved address is filled in; it can still be replaced.
   useEffect(() => {
@@ -883,7 +906,8 @@ function BidForm({ auction, onPlaced, hasBids }: { auction: PublicAuction; onPla
   const hidden = zat !== null && !problem ? hidingDeposit(auction.reserve, zat) + bond : null;
   const canHide = fixed == null && auction.scheme === 2 && !withPractice;
   const short = withPractice && pw!.balance < required;
-  const ready = zat !== null && !problem && (withPractice ? !short && pw!.bids_left > 0 : refund.trim().length > 20) && !busy;
+  const ready =
+    zat !== null && !problem && (withPractice ? !short && pw!.bids_left > 0 : refund.trim().length > 20) && (!onchain || isEvmAddress(evmTo.trim())) && !busy;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -918,6 +942,8 @@ function BidForm({ auction, onPlaced, hasBids }: { auction: PublicAuction; onPla
       // If this bid wins, the lot is sealed to this key. The private half stays in the ticket.
       const delivery_key = auction.delivery ? newDeliveryKey() : undefined;
       const invite = auction.private ? await inviteFor(auction.id) : null;
+      // Onchain lots: the address and salt stay in the ticket; the site gets their hash.
+      const claim = onchain ? { to: evmTo.trim().toLowerCase(), salt: randomBytes32() } : null;
       const res = await fetch(`/api/auctions/${auction.id}/bids`, {
         method: "POST",
         // A private auction takes bids only from browsers that hold its invite.
@@ -929,6 +955,7 @@ function BidForm({ auction, onPlaced, hasBids }: { auction: PublicAuction; onPla
           ...(withPractice ? { practice: practiceToken() } : { refund_address: refund.trim() }),
           ...(sealed ? { sealed } : {}),
           ...(delivery_key ? { delivery_pub: deliveryPublic(delivery_key) } : {}),
+          ...(claim && onchain ? { claim_hash: claimHashOf(onchain.lot_key, claim.to, claim.salt) } : {}),
         }),
       });
       const body = await res.json();
@@ -954,7 +981,9 @@ function BidForm({ auction, onPlaced, hasBids }: { auction: PublicAuction; onPla
         ...(withPractice ? { practice: true } : {}),
         ...(canHide && hide && hidden !== null ? { send: hidden } : {}),
         ...(auction.private && invite ? { invite } : {}),
+        ...(claim ? { claim } : {}),
       });
+      setEvmTo("");
       setAmount("");
       setRefund(saved ?? "");
       setOpen(false);
@@ -1101,6 +1130,24 @@ function BidForm({ auction, onPlaced, hasBids }: { auction: PublicAuction; onPla
           </>
         )}
       </p>
+        </>
+      )}
+
+      {onchain && (
+        <>
+          <label htmlFor="evm-to">Where the lot goes if you win ({EVM_CHAINS[onchain.chain_id]?.name ?? "EVM"} address)</label>
+          <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
+            <input id="evm-to" className="mono" value={evmTo} onChange={(e) => setEvmTo(e.target.value)} placeholder="0x…" spellCheck={false} autoComplete="off" />
+            {hasEvmWallet() && (
+              <button type="button" onClick={() => void connectEvm().then(setEvmTo).catch((e) => setError(e instanceof Error ? e.message : String(e)))}>
+                From My Wallet
+              </button>
+            )}
+          </div>
+          <p className={evmProblem ? "hint error" : "hint"}>
+            {evmProblem ??
+              "Sealed in your bid: the site is sent only a hash of it, and the chain sees it only if you win and claim. A fresh address keeps this win apart from everything else you do onchain."}
+          </p>
         </>
       )}
 

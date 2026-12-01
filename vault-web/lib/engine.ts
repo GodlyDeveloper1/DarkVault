@@ -67,6 +67,7 @@ import {
   type SealedBid,
 } from "vault-core";
 import { decideBy, silentSide } from "./delivery";
+import { lockReady, onchainPass } from "./onchainLots";
 import { beaconChain, fetchBeacon } from "./drand";
 import { LIMITS } from "./limits";
 import { createAuction, listRecords, loadAuction, loadUnit, saveProof, withAuction, withUnit, deleteEvidence } from "./store";
@@ -201,7 +202,9 @@ function sellerBondSeen(escrow: VaultInfo): number {
 async function awaitBond(auction: Auction, now: number): Promise<void> {
   const d = auction.delivery!;
   const escrow = await vaultInfo(d.escrow_vault_id, true);
-  if (sellerBondSeen(escrow) >= d.seller_bond) {
+  // An onchain lot opens only once the Reactive Network says it is locked, and is what the listing says.
+  const locked = d.kind !== "onchain" || (await lockReady(auction, now).catch(() => false));
+  if (locked && sellerBondSeen(escrow) >= d.seller_bond) {
     d.bond_funded_at = now;
     // Bidding time (for a deal: the time the offer stands) starts now, not when the form was sent.
     auction.ends_at = now + (auction.duration_seconds ?? 0) * 1000;
@@ -446,7 +449,8 @@ function afterFirstPayout(auction: Auction, now: number): void {
   // If the first payout had to be sent again, the clocks keep their first start.
   if (!d.started_at) {
     d.started_at = now;
-    if (d.kind === "digital") d.deliver_by = now + d.deliver_seconds * 1000;
+    // No address to wait for: a digital lot's key, or an onchain lot's result, is due at once.
+    if (d.kind === "digital" || d.kind === "onchain") d.deliver_by = now + d.deliver_seconds * 1000;
     else d.address_by = now + d.deliver_seconds * 1000;
   }
   auction.state = "delivering";
@@ -800,6 +804,11 @@ const memoId = (auction: Auction) => auction.unit_of?.parent ?? auction.id;
  * themselves, in lib/delivery.ts.)
  */
 export function dueResolution(d: Delivery, now: number): { decision: "release" | "refund"; reason: ResolutionReason; fault: Fault } | null {
+  if (d.kind === "onchain") {
+    // Not delivered only once the chain has shown that the winner's result can no longer arrive.
+    if (!d.handover) return d.onchain?.expired_unrelayed ? { decision: "refund", reason: "not-delivered", fault: "seller" } : null;
+    return now > (d.dispute_by ?? Infinity) ? { decision: "release", reason: "no-complaint", fault: "none" } : null;
+  }
   if (d.kind !== "digital" && !d.shipping && !d.handover) {
     return now > (d.address_by ?? Infinity) ? { decision: "refund", reason: "no-shipping-details", fault: "winner" } : null;
   }
@@ -1049,10 +1058,15 @@ export async function advance(id: string, force = false): Promise<Auction | null
           } catch (e) {
             late = e;
           }
+          if (auction.delivery?.onchain) await onchainPass(auction, now);
           if (auction.state === "delivering") await payEscrow(auction, now);
+          // The refund decided just now sends the lot back: sign that at once.
+          if (auction.delivery?.onchain) await onchainPass(auction, now);
           if (late) throw late;
         }
       } else if (auction.state === "settled") {
+        // An onchain lot is watched until it has left the locker, and a lot that didn't sell is sent back.
+        if (auction.delivery?.onchain) await onchainPass(auction, now);
         await checkEscrow(auction, now);
         if (auction.state === "settled") await returnLateDeposits(auction, now);
       }

@@ -38,8 +38,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const deliveryPub = body.delivery_pub;
   if (deliveryPub !== undefined && (typeof deliveryPub !== "string" || !/^[0-9a-f]{64}$/.test(deliveryPub))) return bad("invalid delivery key");
 
+  // Onchain lots: where the lot goes, as a hash only (lib/bids.ts checks it is there).
+  const claimHash = body.claim_hash;
+  if (claimHash !== undefined && typeof claimHash !== "string") return bad("invalid claim");
+
   const sealed = typeof body.sealed === "string" ? body.sealed : "";
-  const rest = { commitment, tokenHash, sealed, ...(typeof deliveryPub === "string" ? { deliveryPub } : {}) };
+  const rest = { commitment, tokenHash, sealed, ...(typeof deliveryPub === "string" ? { deliveryPub } : {}), ...(typeof claimHash === "string" ? { claimHash } : {}) };
 
   // A practice wallet in place of a refund address. Done under the purse's
   // lock, one bid at a time, so its limits can't be slipped past by sending

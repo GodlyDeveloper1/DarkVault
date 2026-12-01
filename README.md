@@ -15,6 +15,12 @@ after the lot has been handed over, and the site can't read the lot or the winne
 Built solo by [@Diaguren_Labs](https://x.com/Diaguren_Labs) for the
 [Zecathon](https://thezecathon.com/) (Private Markets track). **Testnet only. In development.**
 
+**New: onchain lots, handed over by the Reactive Network.** An NFT or tokens on Base or Ethereum can now be the lot. The
+seller locks it in a contract. Bids, deposits and the price stay on Zcash, shielded. A reactive contract on Reactive Lasna
+carries the result across chains, opens the claim for the winner's sealed address, and tells Dark Vault when the lot has been
+claimed so the seller is paid. No keeper and no bridge server. See [`reactive/`](reactive/README.md). Built for the
+[Reactive Omni Buildathon](https://dorahacks.io/hackathon/reactive-omni-buildathon).
+
 ## How an auction works
 
 1. **List.** A seller describes a lot, sets a reserve and an end time, and gives a shielded
@@ -94,6 +100,7 @@ If nobody pays while the offer stands, the deal closes and the seller's bond goe
 | `signer/` | Rust service on librustzcash, the only part that holds keys. One Zcash account per auction (a "vault"), one never-reused deposit address per bid, and settlement in a single shielded transaction. | Proven on testnet (below) |
 | `vault-core/` | TypeScript rules shared by the browser and the server: bid commitments, time-locked bids, the decision (highest sealed bid wins and pays its bid), the proof of the result, signed receipts, the settlement plan, sealed delivery, private (invite-only) listings, the rule for a fixed-price deal, and a batch sale's decision, payout plan and proof. 102 tests. | Done for the core |
 | `vault-web/` | Next.js app. Auctions: list a lot, place a sealed bid, deposit, unlock, result and its proof, delivery. Order Flow: start a sale of several units, place a sealed order, the result and its proof, a handover per unit. Settlement: create a deal, accept and pay, escrow, handover. A public ledger of all three. The server runs the auction: it closes bidding, opens the time-locked bids, decides the winner, proves the result and asks the signer to settle. | Core flow works; design pass to come |
+| `reactive/` | Solidity for onchain lots: a LotLocker on each EVM chain, VaultOutcomes on Base Sepolia, and the VaultReactor on Reactive Lasna that joins them. Hardhat tests of the whole loop, and a page that deploys everything from a browser wallet. | Tested locally; deploy from the page |
 | `scripts/` | A testnet proof of the signer, stand-ins for the signer and the time lock for development, the operator's dispute tool, the house purse's tools, and a small wallet helper. | |
 
 ### What nobody can see, and when

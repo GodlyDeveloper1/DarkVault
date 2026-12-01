@@ -4285,3 +4285,97 @@ select.g-voice-pick {
   border-left-color: var(--cyan);
   margin: 12px 0 0;
 }
+
+/* Onchain lots: the path a lot takes through the contracts, one step lit at a time. */
+.onchain-path {
+  list-style: none;
+  margin: 14px 0 10px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0;
+  position: relative;
+}
+.onchain-path li {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 26px 10px 0 0;
+  min-width: 0;
+}
+.onchain-path li strong {
+  font-size: 0.95rem;
+}
+.onchain-path li .small {
+  overflow-wrap: anywhere;
+}
+/* The rail between steps, filled up to the step the lot has reached. */
+.onchain-path li::before {
+  content: "";
+  position: absolute;
+  top: 8px;
+  left: 18px;
+  right: -2px;
+  height: 2px;
+  background: var(--line);
+}
+.onchain-path li:last-child::before {
+  display: none;
+}
+.onchain-path li.done::before {
+  background: var(--lime);
+  transform-origin: left;
+  animation: rail-fill 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.onchain-path .dot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid var(--line);
+  background: var(--panel);
+}
+.onchain-path li.done .dot {
+  border-color: var(--lime);
+  background: var(--lime);
+  animation: pop 0.4s ease-out both;
+}
+.onchain-path li.on .dot {
+  border-color: var(--amber);
+  box-shadow: 0 0 0 0 var(--amber);
+  animation: onchain-ping 1.6s ease-out infinite;
+}
+.onchain-path li.on strong {
+  color: var(--amber);
+}
+.onchain-act {
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+  padding-top: 12px;
+}
+@keyframes rail-fill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+@keyframes onchain-ping {
+  0% {
+    box-shadow: 0 0 0 0 rgba(255, 182, 39, 0.55);
+  }
+  100% {
+    box-shadow: 0 0 0 12px rgba(255, 182, 39, 0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .onchain-path li.done::before,
+  .onchain-path li.done .dot,
+  .onchain-path li.on .dot {
+    animation: none;
+  }
+}

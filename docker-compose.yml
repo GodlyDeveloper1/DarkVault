@@ -70,6 +70,11 @@ services:
       HOUSE_SIGNER_URL: ${HOUSE_SIGNER_URL-http://house-signer:8083}
       VAULT_OPERATOR_KEY: ${VAULT_OPERATOR_KEY:-}
       TRUST_PROXY: ${TRUST_PROXY:-}
+      # Onchain lots (reactive/): the contracts' addresses. All public. Empty: onchain lots are off.
+      VAULT_EVM_OUTCOMES: ${VAULT_EVM_OUTCOMES:-}
+      VAULT_EVM_OUTCOMES_CHAIN: ${VAULT_EVM_OUTCOMES_CHAIN:-84532}
+      VAULT_EVM_LOCKERS: ${VAULT_EVM_LOCKERS:-}
+      VAULT_EVM_REACTOR: ${VAULT_EVM_REACTOR:-}
     volumes:
       - web-data:/data
     networks:

@@ -580,3 +580,7 @@ export * from "./batch";
 // to carry no camera details; in a private auction or a deal they are
 // encrypted with the listing's key and padded to one size.
 export * from "./photos";
+
+// Onchain lots (onchain.ts): an NFT or tokens on an EVM chain, handed over by
+// the Reactive Network. The claim hash, the asset hash and the signed result.
+export * from "./onchain";

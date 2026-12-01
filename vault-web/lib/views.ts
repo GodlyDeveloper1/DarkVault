@@ -10,7 +10,8 @@ import { LIMITS } from "./limits";
 import { seatsOf } from "./seats";
 import { vaultInfo, type VaultInfo } from "./signer";
 import { sitePublic } from "./sitekey";
-import type { Auction, Bid } from "./types";
+import { lockerOn, onchainConfig } from "./evm";
+import type { Auction, Bid, Delivery } from "./types";
 
 /** What the signer says about an auction's vaults. The escrow vault is asked about only while the seller's bond is awaited and once it has paid out. */
 export interface Infos {
@@ -50,6 +51,30 @@ export async function infosFor(auction: Auction, detail?: string): Promise<Infos
       : Promise.resolve(undefined),
   ]);
   return { info, escrow, site_key, ...(units ? { units } : {}) };
+}
+
+/**
+ * An onchain lot as anyone may see it: where it is locked, what it is, and how
+ * far the contracts have taken it. Never a bidder's claim hash or address.
+ */
+function onchainPublic(d: Delivery | undefined) {
+  const o = d?.onchain;
+  if (!o) return null;
+  const cfg = onchainConfig();
+  return {
+    chain_id: o.chain_id,
+    token: o.token,
+    token_kind: o.token_kind,
+    value: o.value,
+    lot_key: o.lot_key,
+    locker: lockerOn(o.chain_id),
+    outcomes: cfg?.outcomes ?? null,
+    reactor: cfg?.reactor ?? null,
+    locked: !!o.locked_at,
+    lock_mismatch: !!o.lock_mismatch,
+    relayed: o.relayed ?? null,
+    claimed_at: o.claimed_at ?? null,
+  };
 }
 
 /** The part of the delivery everyone taking part may see: where it stands and the time limits. */
@@ -293,6 +318,7 @@ export function publicView(auction: Auction, { info, escrow, site_key, units }: 
           /** What this site asks as a bond on its auctions, as a percentage of the reserve. A practice auction has none and says so. */
           usual_bond_percent: LIMITS.bondPercent,
           stage: auction.outcome?.sold && !auction.batch ? deliveryStage(auction) : null,
+          onchain: onchainPublic(d),
         }
       : null,
     signer_online: info !== null,
@@ -389,6 +415,8 @@ export function bidView(auction: Auction, bid: Bid, { info, escrow: saleEscrow, 
           lot: d!.lot ?? null,
           shipping_sent_at: d!.shipping?.at ?? null,
           verdict: d!.dispute?.verdict ?? null,
+          /** Onchain lots: the winner's result, signed by the site, ready to relay. Their browser holds the address and salt. */
+          onchain: d!.onchain ? { ...onchainPublic(d)!, release: d!.onchain.release ?? null } : null,
           /** What the second payout sends this bidder: the price back, a bond back, the seller's bond, or nothing. */
           refund: (() => {
             const p = d!.payout;
@@ -457,6 +485,12 @@ export function sellerView(auction: Auction, { info, escrow, units }: Infos) {
     proceeds: payments[0] ?? null,
     /** Order Flow: the units that sold, in unit order, and the seller's bond for the units that did not. */
     units: sold,
+    /**
+     * Onchain lots: the lot as the contracts see it, and the results the site
+     * has signed. The seller may relay either: the winner's to be paid, the
+     * one sending it back to get the lot back.
+     */
+    onchain: d?.onchain ? { ...onchainPublic(d)!, release: d.onchain.release ?? null, back: d.onchain.back ?? null } : null,
     bond_back: split?.to_seller && split.txid ? { owed: split.to_seller.owed, paid: split.to_seller.paid, txid: split.txid, status: settlementStatus(escrow, split.txid) } : null,
     bond,
     delivery:

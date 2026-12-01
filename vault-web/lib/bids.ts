@@ -1,7 +1,7 @@
 // Placing a sealed bid. Used by the bid route and by the house's automated
 // bidders, which place their bids the same way a browser does.
 import "server-only";
-import { newId, sealedFor, sealedHash, signReceipt, validCommitment, validDeliveryPublic, type Receipt } from "vault-core";
+import { isBytes32, newId, sealedFor, sealedHash, signReceipt, validCommitment, validDeliveryPublic, type Receipt } from "vault-core";
 import { LIMITS } from "./limits";
 import { moneyByBid } from "./engine";
 import { seatsOf } from "./seats";
@@ -15,6 +15,8 @@ export interface NewBid {
   tokenHash: string;
   refund: string;
   deliveryPub?: string;
+  /** Onchain lots: keccak256(lotKey, to, salt), made in the bidder's browser. */
+  claimHash?: string;
   /** Scheme 2: the bid, locked in time. */
   sealed: string;
   /** PRIVATE. The practice wallet that will fund this bid, if any. */
@@ -30,6 +32,8 @@ export async function placeBid(id: string, b: NewBid): Promise<Placed> {
   if (current.state !== "open" || Date.now() >= current.ends_at) return { error: current.deal ? "this deal has already been taken, or its offer has run out" : "bidding has closed" };
   if (current.delivery && !b.deliveryPub) return { error: "this auction needs a delivery key with every bid; please reload the page" };
   if (b.deliveryPub && !validDeliveryPublic(b.deliveryPub)) return { error: "invalid delivery key" };
+  if (current.delivery?.kind === "onchain" ? !isBytes32(b.claimHash) : b.claimHash !== undefined)
+    return { error: current.delivery?.kind === "onchain" ? "this lot is onchain: every bid says, sealed, where the lot should go; please reload the page" : "only an onchain lot takes a claim" };
 
   // Scheme 2: the commitment is a group element, and the bid comes locked to this auction's round.
   if (current.scheme === 2) {
@@ -84,6 +88,7 @@ export async function placeBid(id: string, b: NewBid): Promise<Placed> {
         refund_address: b.refund,
         deposit_address,
         ...(b.deliveryPub ? { delivery_pub: b.deliveryPub } : {}),
+        ...(b.claimHash ? { claim_hash: b.claimHash } : {}),
         ...(receipt ? { sealed: b.sealed, receipt } : {}),
         ...(b.practice ? { practice: b.practice } : {}),
       };

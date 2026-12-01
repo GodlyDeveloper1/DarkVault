@@ -1,0 +1,17 @@
+{
+  "name": "dark-vault-reactive",
+  "version": "1.0.0",
+  "description": "Dark Vault's onchain lots on the Reactive Network",
+  "scripts": {
+    "build": "hardhat compile",
+    "test": "hardhat test",
+    "deploy-page": "hardhat compile && node deploy/build.js && npx --yes http-server deploy -p 4100 -c-1"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "@nomicfoundation/hardhat-toolbox": "^5.0.0",
+    "hardhat": "^2.30.0",
+    "solc": "0.8.30"
+  },
+  "private": true
+}

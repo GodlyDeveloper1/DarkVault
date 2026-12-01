@@ -32,6 +32,8 @@ import {
   sellerKeys,
   sha256Hex,
   toBase64,
+  isEvmAddress,
+  randomBytes32,
 } from "vault-core";
 import BondFixed from "@/app/components/BondFixed";
 import PhotoPicker from "@/app/components/PhotoPicker";
@@ -56,6 +58,8 @@ const REVEALS: [string, number][] = [
   ["6 hours", 6 * 3600],
 ];
 
+type Kind = "digital" | "physical" | "promise" | "onchain";
+
 const WINDOWS: [string, number][] = [
   ["1 hour", 3600],
   ["1 day", 86400],
@@ -65,7 +69,25 @@ const WINDOWS: [string, number][] = [
 ];
 
 export default function Sell() {
-  const [kind, setKind] = useState<"digital" | "physical" | "promise">("digital");
+  const [kind, setKind] = useState<Kind>("digital");
+  // Onchain lots: which chains take them here (null: not set up on this site).
+  const [chains, setChains] = useState<{ chain_id: number; name: string }[] | null>(null);
+  const [chainId, setChainId] = useState(0);
+  const [token, setToken] = useState("");
+  const [tokenKind, setTokenKind] = useState<1 | 2>(1);
+  const [tokenValue, setTokenValue] = useState("");
+  useEffect(() => {
+    fetch("/api/onchain")
+      .then((r) => r.json())
+      .then((b) => {
+        const lockers = (b.onchain?.lockers ?? []) as { chain_id: number; name: string }[];
+        if (lockers.length) {
+          setChains(lockers);
+          setChainId(lockers[0]!.chain_id);
+        }
+      })
+      .catch(() => {});
+  }, []);
   const [secret, setSecret] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [deliverIn, setDeliverIn] = useState(86400);
@@ -100,7 +122,15 @@ export default function Sell() {
   const reserveProblem =
     reserveZat === null ? "Enter an amount like 0.01." : reserveZat < MIN_BID ? `The reserve must be at least ${formatCoins(MIN_BID)} TAZ.` : null;
   const lotProblem =
-    kind !== "digital"
+    kind === "onchain"
+      ? !isEvmAddress(token.trim())
+        ? "Give the token's contract address (0x and 40 hex characters)."
+        : !/^[0-9]{1,78}$/.test(tokenValue.trim()) || (tokenKind === 2 && /^0+$/.test(tokenValue.trim()))
+          ? tokenKind === 1
+            ? "Give the NFT's token id, a whole number."
+            : "Give the amount in the token's smallest unit, a whole number above 0."
+          : null
+      : kind !== "digital"
       ? null
       : file
         ? file.size > MAX_LOT_BYTES
@@ -117,11 +147,12 @@ export default function Sell() {
   const bondZat = minBond;
   const ready = title.trim().length >= 3 && !reserveProblem && !lotProblem && payout.trim().length > 20 && !busy;
 
-  function pick(next: "digital" | "physical" | "promise") {
+  function pick(next: Kind) {
     setKind(next);
     // Sensible time limits for each kind; the seller can change them.
-    setDeliverIn(next === "digital" ? 86400 : next === "physical" ? 3 * 86400 : 7 * 86400);
-    setDisputeIn(next === "digital" ? 86400 : next === "physical" ? 14 * 86400 : 3 * 86400);
+    setDeliverIn(next === "digital" || next === "onchain" ? 86400 : next === "physical" ? 3 * 86400 : 7 * 86400);
+    setDisputeIn(next === "digital" || next === "onchain" ? 86400 : next === "physical" ? 14 * 86400 : 3 * 86400);
+    // An onchain lot is sold in a public or private auction like any other; it can't be a deal or a batch.
   }
 
   async function submit(e: React.FormEvent) {
@@ -140,6 +171,10 @@ export default function Sell() {
           : await encryptLot(keys.lotKey, { kind: "text" }, new TextEncoder().encode(secret));
         delivery.lot = toBase64(lot);
         delivery.key_hash = await lotKeyHash(keys.lotKey);
+      }
+      if (kind === "onchain") {
+        // The name the lot is locked under: random, made here. The site and every bidder are told it.
+        delivery.onchain = { lot_key: randomBytes32(), chain_id: chainId, token: token.trim(), token_kind: tokenKind, value: tokenValue.trim().replace(/^0+(?=\d)/, "") };
       }
       // Private: the title and description are encrypted here. The site is sent the ciphertext and the hash of an access token.
       const invite = visibility === "private" ? await inviteFromManage(key) : null;
@@ -231,7 +266,9 @@ export default function Sell() {
             <h3>Keep this link for yourself</h3>
             <p className="small">
               It opens the same page with your seller view. <strong>You need it to get paid:</strong>{" "}
-              {kind === "digital"
+              {kind === "onchain"
+                ? "open it now to lock your lot with your wallet: bidding opens once it is locked. After the sale it is where you send the result, and you are paid once the winner can claim."
+                : kind === "digital"
                 ? "after the sale, open it and your browser sends the winner the key to the lot. The price is released to you once they have it."
                 : kind === "promise"
                   ? "after the sale, open it to read what the winner wants and to say when you have done it. The price is released to you once they confirm."
@@ -319,6 +356,13 @@ export default function Sell() {
               <b>A promise</b>
               <span>Something you will do: naming rights, an hour of your time. The winner tells only you what they want.</span>
             </label>
+            {chains && (
+              <label className={kind === "onchain" ? "on" : undefined}>
+                <input type="radio" name="kind" id="kind-onchain" checked={kind === "onchain"} onChange={() => pick("onchain")} />
+                <b>Onchain</b>
+                <span>An NFT or tokens on an EVM chain. Locked in a contract, handed over by the Reactive Network. No disputes.</span>
+              </label>
+            )}
           </div>
 
           {kind === "digital" ? (
@@ -345,6 +389,37 @@ export default function Sell() {
                   : "Encrypted in your browser before it is sent. The site stores it but can't read it, and neither can bidders."}
               </p>
             </>
+          ) : kind === "onchain" && chains ? (
+            <>
+              <div className="row" style={{ alignItems: "flex-start" }}>
+                <div className="grow">
+                  <label htmlFor="onchain-chain">Chain</label>
+                  <select id="onchain-chain" value={chainId} onChange={(e) => setChainId(Number(e.target.value))}>
+                    {chains.map((c) => (
+                      <option key={c.chain_id} value={c.chain_id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="grow">
+                  <label htmlFor="onchain-kind">It is</label>
+                  <select id="onchain-kind" value={tokenKind} onChange={(e) => setTokenKind(Number(e.target.value) === 2 ? 2 : 1)}>
+                    <option value={1}>An NFT (ERC-721)</option>
+                    <option value={2}>Tokens (ERC-20)</option>
+                  </select>
+                </div>
+              </div>
+              <label htmlFor="onchain-token">Token contract</label>
+              <input id="onchain-token" className="mono" value={token} onChange={(e) => setToken(e.target.value)} placeholder="0x…" spellCheck={false} autoComplete="off" />
+              <label htmlFor="onchain-value">{tokenKind === 1 ? "Token id" : "Amount, in the token's smallest unit"}</label>
+              <input id="onchain-value" className="mono" inputMode="numeric" value={tokenValue} onChange={(e) => setTokenValue(e.target.value)} placeholder={tokenKind === 1 ? "42" : "1000000"} />
+              <p className={lotProblem && (token || tokenValue) ? "hint error" : "hint"}>
+                {lotProblem && (token || tokenValue)
+                  ? lotProblem
+                  : "After listing, you lock it in the LotLocker with your wallet, and bidding opens once the Reactive Network reports the lock. Each bid carries a sealed address; the winner's is revealed only when they claim. Payment stays on Zcash, shielded."}
+              </p>
+            </>
           ) : (
             <p className="hint">
               {kind === "promise"
@@ -355,7 +430,9 @@ export default function Sell() {
 
           <div className="row" style={{ alignItems: "flex-start" }}>
             <div className="grow">
-              <label htmlFor="deliver-in">{kind === "digital" ? "You hand over the key within" : kind === "promise" ? "You do it within" : "You ship within"}</label>
+              <label htmlFor="deliver-in">
+                {kind === "onchain" ? "The result goes on chain within" : kind === "digital" ? "You hand over the key within" : kind === "promise" ? "You do it within" : "You ship within"}
+              </label>
               <select id="deliver-in" value={deliverIn} onChange={(e) => setDeliverIn(Number(e.target.value))}>
                 {WINDOWS.map(([label, s]) => (
                   <option key={s} value={s}>
@@ -365,7 +442,7 @@ export default function Sell() {
               </select>
             </div>
             <div className="grow">
-              <label htmlFor="dispute-in">The winner can open a dispute for</label>
+              <label htmlFor="dispute-in">{kind === "onchain" ? "You are paid anyway, if the winner hasn't claimed, after" : "The winner can open a dispute for"}</label>
               <select id="dispute-in" value={disputeIn} onChange={(e) => setDisputeIn(Number(e.target.value))}>
                 {WINDOWS.map(([label, s]) => (
                   <option key={s} value={s}>

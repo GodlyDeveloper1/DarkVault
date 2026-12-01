@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Dark Vault × Reactive: deploy</title>
+<style>
+  :root { --bg:#000; --panel:#0e0e0e; --line:#2b2b2b; --text:#f5f5f0; --muted:#a8a8a0; --lime:#c6ff3a; --amber:#ffb627; --red:#ff5a4f; --cyan:#5ce1e6; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.55 "Space Grotesk", system-ui, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 40px 20px 80px; }
+  h1 { font-size: clamp(1.8rem, 4vw, 2.6rem); margin: 0 0 6px; letter-spacing: -0.02em; }
+  .kicker { color: var(--lime); text-transform: uppercase; letter-spacing: .14em; font-size: 11px; margin: 0; }
+  .muted { color: var(--muted); }
+  .step { border:1px solid var(--line); background:var(--panel); border-radius:14px; padding:18px 20px; margin:14px 0; position:relative; opacity:0; transform:translateY(14px); animation: rise .5s cubic-bezier(.2,.8,.2,1) forwards; }
+  .step.done { border-color: #3d5a12; }
+  .step.done::after { content:"✓"; position:absolute; right:18px; top:14px; color:var(--lime); font-weight:700; font-size:18px; }
+  .step h3 { margin:0 0 6px; font-size: 1.05rem; }
+  .step p { margin: 0 0 10px; }
+  @keyframes rise { to { opacity:1; transform:none; } }
+  button { font: inherit; font-weight:600; color:var(--text); background:#161616; border:1px solid var(--line); border-radius:10px; padding:9px 14px; cursor:pointer; }
+  button.primary { background: var(--lime); color:#0a0a0a; border-color: #86b312; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  input { font: 13px "JetBrains Mono", ui-monospace, monospace; width:100%; background:#000; color:var(--text); border:1px solid var(--line); border-radius:10px; padding:9px 11px; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .mono { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 12.5px; overflow-wrap:anywhere; }
+  a { color: var(--lime); }
+  pre { background:#000; border:1px solid var(--line); border-radius:10px; padding:12px; overflow:auto; font-size:12.5px; }
+  .err { color: var(--red); }
+  .busy::before { content:""; display:inline-block; width:10px; height:10px; margin-right:8px; border:2px solid var(--amber); border-top-color:transparent; border-radius:50%; animation: spin .8s linear infinite; vertical-align:-1px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  label { display:block; margin: 10px 0 4px; color: var(--muted); font-size: 12.5px; }
+</style>
+</head>
+<body>
+<main>
+  <p class="kicker">Dark Vault × Reactive Network</p>
+  <h1>Deploy The Onchain Lot Contracts</h1>
+  <p class="muted">Every step is one transaction you sign in your wallet. Nothing here asks for a private key. What you deploy is remembered in this browser, so you can stop and come back.</p>
+  <p class="muted">You need a little Base Sepolia ETH and Ethereum Sepolia ETH. Step 5 turns some Base Sepolia ETH into lREACT for Reactive Lasna.</p>
+  <div id="steps"></div>
+  <div class="step" style="animation-delay:.1s">
+    <h3>Start over</h3>
+    <p class="muted">Forget what this page remembers (the contracts stay deployed).</p>
+    <button id="reset">Forget</button>
+  </div>
+</main>
+<script>
+const BYTECODE = /*BYTECODE*/ {};
+const SEL = /*SELECTORS*/ {};
+const CHAINS = {
+  84532: { name: "Base Sepolia", rpc: "https://sepolia.base.org", explorer: "https://sepolia.basescan.org", symbol: "ETH", proxy: "0x476F44b11F5C942c58f4c8E3d0300E5710743585" },
+  11155111: { name: "Ethereum Sepolia", rpc: "https://ethereum-sepolia-rpc.publicnode.com", explorer: "https://sepolia.etherscan.io", symbol: "ETH", proxy: "0xAa14d9Cd0f788Ca23d11805986C1d8bd035D23b4" },
+  5318007: { name: "Reactive Lasna", rpc: "https://lasna-rpc.rnk.dev/", explorer: "https://lasna.reactscan.net", symbol: "lREACT" },
+};
+// Base Sepolia ETH sent here comes back as lREACT on Lasna, 1 ETH to 100 lREACT (at most 5 ETH a time).
+const LASNA_FAUCET_BASE = "0x2afaFD298b23b62760711756088F75B7409f5967";
+
+const KEY = "dv-reactive-deploy";
+let S = {};
+try { S = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch {}
+const save = () => localStorage.setItem(KEY, JSON.stringify(S));
+
+const hex = (n) => "0x" + BigInt(n).toString(16);
+const word = (v) => (typeof v === "string" ? v.replace(/^0x/, "").toLowerCase() : BigInt(v).toString(16)).padStart(64, "0");
+const eth = () => { if (!window.ethereum) throw new Error("No wallet extension found. Install MetaMask, Rabby or Coinbase Wallet."); return window.ethereum; };
+const wei = (x) => { const [a, b = ""] = String(x).split("."); return BigInt(a || "0") * 10n ** 18n + BigInt((b + "0".repeat(18)).slice(0, 18) || "0"); };
+
+async function account() { const [a] = await eth().request({ method: "eth_requestAccounts" }); return a; }
+async function onChain(id) {
+  const want = hex(id);
+  if ((await eth().request({ method: "eth_chainId" })).toLowerCase() === want) return;
+  try { await eth().request({ method: "wallet_switchEthereumChain", params: [{ chainId: want }] }); }
+  catch (e) {
+    if (e.code !== 4902) throw e;
+    const c = CHAINS[id];
+    await eth().request({ method: "wallet_addEthereumChain", params: [{ chainId: want, chainName: c.name, rpcUrls: [c.rpc], blockExplorerUrls: [c.explorer], nativeCurrency: { name: c.symbol, symbol: c.symbol, decimals: 18 } }] });
+  }
+}
+async function send(chainId, tx) {
+  const from = await account();
+  await onChain(chainId);
+  const hash = await eth().request({ method: "eth_sendTransaction", params: [{ from, ...tx }] });
+  for (let i = 0; i < 150; i++) {
+    const r = await eth().request({ method: "eth_getTransactionReceipt", params: [hash] }).catch(() => null);
+    if (r && r.status) { if (r.status !== "0x1") throw new Error("The transaction failed on chain: " + hash); return { hash, address: r.contractAddress }; }
+    await new Promise((ok) => setTimeout(ok, 2500));
+  }
+  throw new Error("Still not in a block after a few minutes: " + hash);
+}
+const deploy = (chainId, code, args = "", value = "0") => send(chainId, { data: code + args, value: hex(wei(value)) });
+
+// Constructor arguments.
+const lockerArgs = (chainId) => word(CHAINS[chainId].proxy);
+const outcomesArgs = (reporter) => word(CHAINS[84532].proxy) + word(reporter);
+function reactorArgs() {
+  const chains = [84532, 11155111], lockers = [S.lockerBase.address, S.lockerEth.address];
+  const n = chains.length, a = 4 * 32, b = a + 32 * (1 + n);
+  return word(84532) + word(S.outcomes.address) + word(a) + word(b) + word(n) + chains.map(word).join("") + word(n) + lockers.map(word).join("");
+}
+
+const link = (chainId, kind, v) => `<a href="${CHAINS[chainId].explorer}/${kind}/${v}" target="_blank" rel="noreferrer">${v}</a>`;
+
+const STEPS = [
+  { id: "reporter", title: "1. The Dark Vault reporter", body: "The address the Dark Vault server signs results with. Open <span class=mono>/api/onchain</span> on your Dark Vault site and copy <span class=mono>reporter</span>, or type the site's address to fetch it.",
+    input: { placeholder: "0x… or http://127.0.0.1:3100", label: "Reporter address, or the Dark Vault site" },
+    async run(v) {
+      v = v.trim();
+      if (/^https?:\/\//.test(v)) { const r = await fetch(v.replace(/\/$/, "") + "/api/onchain").then((x) => x.json()); v = r.reporter || ""; }
+      if (!/^0x[0-9a-fA-F]{40}$/.test(v)) throw new Error("That is not an address.");
+      S.reporter = { address: v.toLowerCase() };
+    }, show: () => S.reporter && `Reporter: <span class=mono>${S.reporter.address}</span>` },
+  { id: "lockerBase", title: "2. LotLocker on Base Sepolia", body: "Holds lots on Base. Funded with 0.003 ETH to pay for the callbacks it receives.",
+    run: async () => (S.lockerBase = await deploy(84532, BYTECODE.LotLocker, lockerArgs(84532), "0.003")), chain: 84532 },
+  { id: "lockerEth", title: "3. LotLocker on Ethereum Sepolia", body: "Holds lots on Ethereum. Funded with 0.003 ETH for callbacks.",
+    run: async () => (S.lockerEth = await deploy(11155111, BYTECODE.LotLocker, lockerArgs(11155111), "0.003")), chain: 11155111 },
+  { id: "outcomes", title: "4. VaultOutcomes on Base Sepolia", body: "Takes signed results, and the Reactive Network's reports. Funded with 0.003 ETH for callbacks.", needs: ["reporter"],
+    run: async () => (S.outcomes = await deploy(84532, BYTECODE.VaultOutcomes, outcomesArgs(S.reporter.address), "0.003")), chain: 84532 },
+  { id: "faucet", title: "5. lREACT for Reactive Lasna (optional)", body: "Sends 0.05 Base Sepolia ETH to Reactive's faucet, which pays 5 lREACT to the same account on Lasna. Skip it if you already have lREACT.",
+    run: async () => (S.faucet = await send(84532, { to: LASNA_FAUCET_BASE, value: hex(wei("0.05")) })), chain: 84532, skippable: true },
+  { id: "reactor", title: "6. VaultReactor on Reactive Lasna", body: "The reactive contract. It subscribes to both lockers and to VaultOutcomes as it is deployed. Funded with 2 lREACT.", needs: ["lockerBase", "lockerEth", "outcomes"],
+    run: async () => (S.reactor = await deploy(5318007, BYTECODE.VaultReactor, reactorArgs(), "2")), chain: 5318007 },
+  { id: "wire", title: "7. Tell each contract which reactor to trust", body: "Three transactions: setReactor on both lockers and on VaultOutcomes. Each can be done once, by you only.", needs: ["reactor"],
+    async run() {
+      const data = SEL.setReactor + word(S.reactor.address);
+      S.wire = S.wire || {};
+      if (!S.wire.base) { S.wire.base = (await send(84532, { to: S.lockerBase.address, data })).hash; save(); }
+      if (!S.wire.eth) { S.wire.eth = (await send(11155111, { to: S.lockerEth.address, data })).hash; save(); }
+      if (!S.wire.outcomes) { S.wire.outcomes = (await send(84532, { to: S.outcomes.address, data })).hash; save(); }
+    },
+    show: () => S.wire && `LotLocker (Base): ${S.wire.base ? link(84532, "tx", S.wire.base) : "…"}<br>LotLocker (Ethereum): ${S.wire.eth ? link(11155111, "tx", S.wire.eth) : "…"}<br>VaultOutcomes: ${S.wire.outcomes ? link(84532, "tx", S.wire.outcomes) : "…"}`,
+    done: () => S.wire && S.wire.base && S.wire.eth && S.wire.outcomes },
+  { id: "demo", title: "8. A demo NFT to sell (optional)", body: "Deploys a tiny ERC-721 on Base Sepolia that anyone can mint, and mints token #1 to you. List it on Dark Vault as an onchain lot.", skippable: true,
+    async run() {
+      if (!S.demo) { S.demo = await deploy(84532, BYTECODE.DemoNFT); save(); }
+      S.demoMint = (await send(84532, { to: S.demo.address, data: SEL.mint })).hash;
+    }, show: () => S.demo && `DemoNFT: ${link(84532, "address", S.demo.address)}${S.demoMint ? `<br>Minted: ${link(84532, "tx", S.demoMint)}` : ""}`, done: () => S.demoMint },
+];
+
+function render() {
+  const root = document.getElementById("steps");
+  root.innerHTML = "";
+  STEPS.forEach((st, i) => {
+    const done = st.done ? !!st.done() : !!S[st.id];
+    const blocked = (st.needs || []).some((n) => !S[n]);
+    const el = document.createElement("div");
+    el.className = "step" + (done ? " done" : "");
+    el.style.animationDelay = i * 0.06 + "s";
+    const shown = st.show ? st.show() : S[st.id] && `${S[st.id].address ? "Address: " + link(st.chain, "address", S[st.id].address) + "<br>" : ""}Transaction: ${link(st.chain, "tx", S[st.id].hash)}`;
+    el.innerHTML = `<h3>${st.title}</h3><p class="muted">${st.body}</p>${st.input ? `<label>${st.input.label}</label><input placeholder="${st.input.placeholder}">` : ""}<div class="row" style="margin-top:10px"><button class="primary">${done ? "Again" : "Go"}</button><span class="msg"></span></div>${shown ? `<p class="mono" style="margin-top:10px">${shown}</p>` : ""}`;
+    const btn = el.querySelector("button"), msg = el.querySelector(".msg"), input = el.querySelector("input");
+    if (input && st.id === "reporter" && S.reporter) input.value = S.reporter.address;
+    btn.disabled = blocked || (done && !st.input && !st.skippable);
+    if (blocked) msg.innerHTML = `<span class="muted">Needs step${st.needs.length > 1 ? "s" : ""} before it.</span>`;
+    btn.onclick = async () => {
+      btn.disabled = true; msg.className = "msg busy"; msg.textContent = "Waiting for your wallet…";
+      try { await st.run(input ? input.value : undefined); save(); render(); }
+      catch (e) { msg.className = "msg err"; msg.textContent = e.code === 4001 ? "Turned down in the wallet." : e.message || String(e); btn.disabled = false; }
+    };
+    root.appendChild(el);
+  });
+  if (S.outcomes && S.lockerBase && S.lockerEth) {
+    const el = document.createElement("div");
+    el.className = "step";
+    el.innerHTML = `<h3>Put this in vault-web/.env and restart Dark Vault</h3><pre>VAULT_EVM_OUTCOMES=${S.outcomes.address}
+VAULT_EVM_OUTCOMES_CHAIN=84532
+VAULT_EVM_LOCKERS=84532:${S.lockerBase.address},11155111:${S.lockerEth.address}${S.reactor ? `\nVAULT_EVM_REACTOR=${S.reactor.address}` : ""}</pre>
+<h3>For the buildathon submission</h3><pre>${JSON.stringify({ reactor_lasna: S.reactor, outcomes_base_sepolia: S.outcomes, locker_base_sepolia: S.lockerBase, locker_eth_sepolia: S.lockerEth, set_reactor: S.wire, demo_nft: S.demo }, null, 2)}</pre>`;
+    root.appendChild(el);
+  }
+}
+document.getElementById("reset").onclick = () => { if (confirm("Forget every address this page remembers?")) { S = {}; save(); render(); } };
+render();
+</script>
+</body>
+</html>

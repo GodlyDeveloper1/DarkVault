@@ -48,6 +48,11 @@ export interface Bid {
   /** Public key made in the bidder's browser. If this bid wins, the lot key is sealed to it. */
   delivery_pub?: string;
   /**
+   * Onchain lots: keccak256(lotKey, to, salt), made in the bidder's browser.
+   * The address and salt stay in the ticket. Only the winner's is ever put on chain.
+   */
+  claim_hash?: string;
+  /**
    * The opened bid, after bidding has closed. `nonce` opens the commitment
    * (scheme 2: it is the blinding). `by` says whether the time lock opened it
    * or the bidder's browser did, from the ticket.
@@ -150,6 +155,52 @@ export interface ReturnStep {
   problem?: { at: number; text: string };
 }
 
+/** A result for an onchain lot, signed by the site for VaultOutcomes. Anyone may relay it. */
+export interface SignedOutcome {
+  claim_hash: string;
+  /** 1: to the winner. 2: back to the seller. */
+  kind: 1 | 2;
+  /** Seconds since 1970: VaultOutcomes refuses it after this. */
+  valid_until: number;
+  v: number;
+  r: string;
+  s: string;
+}
+
+/**
+ * An onchain lot: an NFT or tokens the seller locks in a LotLocker on an EVM
+ * chain (reactive/). The Reactive Network carries the result there and tells
+ * VaultOutcomes when the lot has left the locker, which is the handover.
+ */
+export interface OnchainLot {
+  /** 32 random bytes made in the seller's browser: the name the lot is locked under. */
+  lot_key: string;
+  chain_id: number;
+  token: string;
+  token_kind: 1 | 2;
+  /** Token id (ERC-721) or amount in base units (ERC-20), as a decimal string. */
+  value: string;
+  /** keccak256(token, kind, value): what the listing promises. */
+  asset_hash: string;
+  /** VaultOutcomes says the LotLocker holds exactly this. Bidding can open. */
+  locked_at?: number;
+  /** VaultOutcomes says something else was locked under this key. */
+  lock_mismatch?: boolean;
+  /** The result for the winner, once there is one. */
+  release?: SignedOutcome;
+  /** The result that sends the lot back to the seller: unsold, cancelled, or the winner was refunded. */
+  back?: SignedOutcome;
+  /** A result was relayed to VaultOutcomes (seconds since 1970 on chain, kept in ms here). */
+  relayed?: { at: number; kind: 1 | 2 };
+  /** The lot left the locker, as the Reactive Network reported. */
+  claimed_at?: number;
+  /**
+   * Read from the chain after the winner's result ran out: it was never
+   * relayed, and now can't be. Only then can "not delivered" refund the winner.
+   */
+  expired_unrelayed?: boolean;
+}
+
 export interface Delivery {
   /**
    * "digital": a text or file, encrypted at listing, unlocked by a key.
@@ -157,8 +208,13 @@ export interface Delivery {
    * "promise": something the seller will do for the winner (naming rights, an
    *   hour of their time). It runs like a physical lot: the winner sends sealed
    *   instructions where a postal address would go, and the seller marks it done.
+   * "onchain": an NFT or tokens locked in a LotLocker. The handover is the
+   *   result reaching the chain; the claim is the confirmation. No disputes:
+   *   the contract hands over exactly what was locked, or nothing.
    */
-  kind: "digital" | "physical" | "promise";
+  kind: "digital" | "physical" | "promise" | "onchain";
+  /** Onchain lots only. */
+  onchain?: OnchainLot;
   /** The seller's public key. The winner seals shipping details to it. */
   seller_pub: string;
   /** Digital lots: the hash of the lot key and the size of the encrypted lot (stored in <data>/lots/). */

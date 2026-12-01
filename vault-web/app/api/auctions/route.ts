@@ -3,7 +3,8 @@
 // no bidding. So is a batch sale (the Order Flow market): the same record
 // with several units, each with an encrypted lot of its own.
 import { createHash } from "node:crypto";
-import { BATCH_MAX_ORDER, BATCH_MAX_UNITS, BATCH_MIN_UNITS, MAX_PHOTOS, MIN_BOND, PHOTO_MAX_BYTES, SEALED_PHOTO_BYTES, bondFor, cleanJpeg, fromBase64, validSealedListing } from "vault-core";
+import { BATCH_MAX_ORDER, BATCH_MAX_UNITS, BATCH_MIN_UNITS, MAX_PHOTOS, MIN_BOND, PHOTO_MAX_BYTES, SEALED_PHOTO_BYTES, assetHashOf, bondFor, cleanJpeg, fromBase64, isBytes32, isEvmAddress, validSealedListing } from "vault-core";
+import { lockerOn } from "@/lib/evm";
 import { DEAL_TITLE, PRIVATE_TITLE } from "@/lib/access";
 import { bad, clientKey, limited, ok, readJson, tooMany } from "@/lib/http";
 import { LIMITS } from "@/lib/limits";
@@ -148,7 +149,7 @@ export async function POST(req: Request) {
   if (body.delivery !== undefined) {
     const d = body.delivery as Record<string, unknown> | null;
     if (!d || typeof d !== "object") return bad("invalid delivery");
-    if (d.kind !== "digital" && d.kind !== "physical" && d.kind !== "promise") return bad("the lot must be digital, physical or a promise");
+    if (d.kind !== "digital" && d.kind !== "physical" && d.kind !== "promise" && d.kind !== "onchain") return bad("the lot must be digital, physical, a promise or onchain");
     if (typeof d.seller_pub !== "string" || !/^[0-9a-f]{64}$/.test(d.seller_pub)) return bad("invalid seller key");
     const within = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= LIMITS.minDeliverySec && v <= LIMITS.maxDeliverySec;
     if (!within(d.deliver_seconds) || !within(d.dispute_seconds))
@@ -174,6 +175,28 @@ export async function POST(req: Request) {
       seller_bond: sellerBond,
       buyer_bond: minBond,
     };
+    if (d.kind === "onchain") {
+      // An NFT or tokens, locked by the seller in a LotLocker after listing (reactive/).
+      if (deal || batch) return bad("an onchain lot is sold by auction");
+      const o = d.onchain as Record<string, unknown> | null;
+      if (!o || typeof o !== "object") return bad("invalid onchain lot");
+      const chainId = o.chain_id;
+      if (typeof chainId !== "number" || !lockerOn(chainId)) return bad("onchain lots aren't taken on that chain here");
+      if (!isBytes32(o.lot_key)) return bad("invalid lot key");
+      if (!isEvmAddress(o.token)) return bad("invalid token contract");
+      if (o.token_kind !== 1 && o.token_kind !== 2) return bad("the lot must be an NFT (ERC-721) or tokens (ERC-20)");
+      if (typeof o.value !== "string" || !/^[0-9]{1,78}$/.test(o.value) || BigInt(o.value) >= 1n << 256n) return bad("invalid token id or amount");
+      if (o.token_kind === 2 && BigInt(o.value) === 0n) return bad("the amount of tokens can't be nothing");
+      const value = BigInt(o.value).toString();
+      delivery!.onchain = {
+        lot_key: o.lot_key,
+        chain_id: chainId,
+        token: o.token.toLowerCase(),
+        token_kind: o.token_kind,
+        value,
+        asset_hash: assetHashOf(o.token, o.token_kind, value),
+      };
+    } else if (d.onchain !== undefined) return bad("only an onchain lot has onchain details");
     if (d.kind === "digital" && !batch) {
       if (typeof d.key_hash !== "string" || !/^[0-9a-f]{64}$/.test(d.key_hash)) return bad("invalid lot key hash");
       try {

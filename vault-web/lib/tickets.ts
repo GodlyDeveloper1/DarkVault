@@ -60,6 +60,12 @@ export interface Ticket {
    * back in. Never sent anywhere.
    */
   invite?: string;
+  /**
+   * Onchain lots: where the lot goes if this bid wins, and the salt that
+   * proves it. The site was sent only keccak256(lotKey, to, salt). Never sent
+   * anywhere until the winner claims, and then only to the chain.
+   */
+  claim?: { to: string; salt: string };
 }
 
 /** The token that shows the site this browser placed a bid. */

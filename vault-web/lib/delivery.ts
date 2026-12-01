@@ -26,6 +26,9 @@ export function validEnvelope(value: unknown): value is string {
   return typeof value === "string" && value.length <= LIMITS.envelopeMax && ENVELOPE.test(value);
 }
 
+/** Onchain lots are handed over by the contracts: none of the by-hand steps apply. */
+const ONCHAIN = "an onchain lot is handed over by its contract: it goes to the address in the winning bid, or back to the seller, and nothing else can happen to it";
+
 function inProgress(auction: Auction): Delivery | string {
   const d = auction.delivery;
   if (!d) return "this auction has no delivery";
@@ -40,6 +43,7 @@ const unhex = (hex: string) => new Uint8Array(hex.match(/../g)!.map((b) => parse
 export function sellerHandover(auction: Auction, now: number, envelope: string | undefined): string | null {
   const d = inProgress(auction);
   if (typeof d === "string") return d;
+  if (d.kind === "onchain") return ONCHAIN;
   if (d.handover) return "already handed over";
   if (d.kind === "digital") {
     if (!envelope) return "the sealed lot key is missing";
@@ -71,6 +75,7 @@ export function complaintSeconds(d: Delivery): number {
 export function winnerExtend(auction: Auction, now: number): string | null {
   const d = inProgress(auction);
   if (typeof d === "string") return d;
+  if (d.kind === "onchain") return ONCHAIN;
   if (d.kind !== "physical") return "only a parcel's time can be extended";
   if (!d.handover) return "the seller hasn't marked it shipped yet";
   if (d.dispute) return "a dispute is open";
@@ -92,6 +97,7 @@ function forgetKeys(d: Delivery): void {
 export function sellerReply(auction: Auction, now: number, text: unknown): string | null {
   const d = inProgress(auction);
   if (typeof d === "string") return d;
+  if (d.kind === "onchain") return ONCHAIN;
   if (!d.dispute || d.dispute.kind === "wrong-key") return "there is no complaint to answer";
   if (d.dispute.seller_reply) return "you have already answered";
   const reply = typeof text === "string" ? text.trim() : "";
@@ -127,6 +133,8 @@ const ASK: Record<Delivery["kind"], Record<ProofRequest["side"], string>> = {
     winner: "Show what was not done as promised: screenshots or photos, and a short note.",
     seller: "Show that it was done as promised: screenshots or photos, and a short note.",
   },
+  // Never asked: an onchain lot has no disputes.
+  onchain: { winner: "", seller: "" },
 };
 
 /** When an undecided dispute ends by itself, everyone's own money going back. */
@@ -205,6 +213,7 @@ export function answerProof(auction: Auction, side: ProofRequest["side"], now: n
 export function winnerShipping(auction: Auction, now: number, envelope: string): string | null {
   const d = inProgress(auction);
   if (typeof d === "string") return d;
+  if (d.kind === "onchain") return ONCHAIN;
   if (d.kind === "digital") return "this lot is not shipped";
   if (d.handover) return d.kind === "promise" ? "the seller has already marked it done" : "the seller has already shipped";
   if (!d.shipping) {
@@ -240,6 +249,7 @@ export function winnerConfirm(auction: Auction, now: number): string | null {
 export async function winnerDispute(auction: Auction, now: number, input: { delivery_key?: unknown; lot_key?: unknown; listing_key?: unknown; reason?: unknown }): Promise<string | null> {
   const d = inProgress(auction);
   if (typeof d === "string") return d;
+  if (d.kind === "onchain") return ONCHAIN;
   if (d.dispute) return "a dispute is already open";
   if (!d.handover) return "nothing has been handed over yet";
   if (now > (d.dispute_by ?? 0)) return "the time to complain has passed";
@@ -470,7 +480,7 @@ export function deliveryStage(auction: Auction): DeliveryStage {
   if (!d.started_at) return "not-started";
   if (d.dispute) return "disputed";
   if (d.handover) return "awaiting-confirmation";
-  if (d.kind !== "digital" && !d.shipping) return "awaiting-address";
+  if (d.kind !== "digital" && d.kind !== "onchain" && !d.shipping) return "awaiting-address";
   return "awaiting-handover";
 }
 

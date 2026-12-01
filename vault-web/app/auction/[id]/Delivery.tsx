@@ -12,6 +12,7 @@
 // The site passes the sealed envelopes on and can't open them. The one
 // exception is a dispute over a digital lot, where the winner chooses to hand
 // over their delivery key so the site can check who is right.
+import OnchainLot from "@/app/components/OnchainLot";
 import { useEffect, useRef, useState } from "react";
 import {
   bidToken,
@@ -135,7 +136,15 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 // Seller
 // ---------------------------------------------------------------------------
 
-export function SellerDelivery({
+type SellerDeliveryProps = Parameters<typeof SellerByHand>[0];
+
+/** The seller's handover. An onchain lot's is in its own panel (OnchainLot), shown above in the seller card. */
+export function SellerDelivery(props: SellerDeliveryProps) {
+  if (props.seller.onchain && !props.unit) return null;
+  return <SellerByHand {...props} />;
+}
+
+function SellerByHand({
   auction,
   seller,
   manageKey,
@@ -403,7 +412,14 @@ type Unlocked =
   | { state: "bad"; why: string }
   | { state: "no-key" };
 
-export function WinnerDelivery({ auction, ticket, view, refresh }: { auction: PublicAuction; ticket: Ticket; view: BidView; refresh: () => void }) {
+export function WinnerDelivery(props: { auction: PublicAuction; ticket: Ticket; view: BidView; refresh: () => void }) {
+  // An onchain lot is handed over by its contracts: the winner relays and claims, nothing else.
+  const o = props.view.delivery?.onchain;
+  if (o) return <OnchainLot lot={o} role="winner" claim={props.ticket.claim} refresh={props.refresh} />;
+  return <WinnerByHand {...props} />;
+}
+
+function WinnerByHand({ auction, ticket, view, refresh }: { auction: PublicAuction; ticket: Ticket; view: BidView; refresh: () => void }) {
   const d = view.delivery!;
   const t = wordsFor(auction);
   const promise = d.kind === "promise";
