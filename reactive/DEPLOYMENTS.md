@@ -40,7 +40,8 @@ mentioned until the claim. Lot key: `0xf630d5f4af800d020d99401542af6dac8d593a0fe
 | 8 | VaultReactor reacts: lot Claimed | Reactive | Reactive Lasna | `0x3e4164fec2f8e9d72a3db3b6ae17e0e78086e0576f6b46dc9945ed6fcbe0dbc0` |
 | 9 | `VaultOutcomes.confirmClaimed` callback: Dark Vault pays the seller | Destination | Base Sepolia | [`0xd777e766…5759`](https://sepolia.basescan.org/tx/0xd777e7665ad3bddd5ea71da92302f0a98ca1e9f41b5c0d234d8b5f22839e5759) |
 
-Reactive's three reactions each landed their callback 6 to 8 Base blocks (12 to 16 seconds) after the event. The
+Reactive's three reactions each landed their callback about 1 second after the event (6 to 8 Base Sepolia blocks at
+200 ms each). The
 Lasna transactions can be looked up on [lasna.reactscan.net](https://lasna.reactscan.net/address/0x60de1339ce16ce48d94db13e0a30b2a10f5c82bc).
 
 Also checked during the run:
