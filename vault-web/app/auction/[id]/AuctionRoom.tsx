@@ -68,6 +68,7 @@ import type { WalletView } from "@/lib/house/practice";
 import type { BidView, PublicAuction, SellerView } from "@/lib/views";
 import { SellerDelivery, WinnerDelivery } from "./Delivery";
 import VerifyResult from "./Verify";
+import LocalTime, { WITH_SECONDS } from "@/app/components/LocalTime";
 
 const STANDING: Record<string, string> = {
   won: "You won.",
@@ -98,7 +99,6 @@ const BOARD: Record<string, string> = { counted: "counted", "no-deposit": "no de
 /** How long this browser waits for the time lock to open its bid before opening it from the ticket. */
 const UNLOCK_PATIENCE_MS = 20_000;
 
-const clockTime = (ms: number) => new Date(ms).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
 /** A rounder amount above the bid, so the deposit doesn't give the bid away. */
 function roomyDeposit(amount: number): number {
@@ -691,7 +691,7 @@ export default function AuctionRoom({ initial, serverNow }: { initial: PublicAuc
               <p className="muted small" style={{ margin: 0 }}>
                 Each bid is encrypted, in the bidder&apos;s browser, to round <span className="mono">{lock.round}</span> of{" "}
                 {testBeacon ? "a test beacon" : "the drand network (the League of Entropy, about twenty independent organisations)"}. That round
-                is signed at <span className="mono">{clockTime(lock.opens_at)}</span>, just after bidding ends, and its signature is the only
+                is signed at <span className="mono"><LocalTime ms={lock.opens_at} options={WITH_SECONDS} /></span>, just after bidding ends, and its signature is the only
                 key. {lock.beacon ? "It has been signed, and the bids were opened with it." : "Until then it does not exist, so no bid can be opened: not by this site, not by anyone."}
               </p>
             </div>
@@ -834,7 +834,7 @@ function BondFunding({ bond }: { bond: NonNullable<SellerView["bond"]> }) {
               : received > 0
                 ? `${formatCoins(received)} TAZ has arrived; ${formatCoins(bond.required - received)} TAZ more is needed.`
                 : "Nothing has arrived yet."}{" "}
-            If the bond is not here by {new Date(bond.wait_until).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })},
+            If the bond is not here by <LocalTime ms={bond.wait_until} />,
             the listing is cancelled.
           </p>
         </div>

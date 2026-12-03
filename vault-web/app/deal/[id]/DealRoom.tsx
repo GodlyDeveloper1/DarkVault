@@ -32,8 +32,8 @@ import { sellerKeyFor } from "@/lib/sellerKey";
 import { loadTickets, parseTicketFile, saveTicket, ticketFile, tokenOf, type Ticket } from "@/lib/tickets";
 import { addressProblem, loadWallet, OPEN_EVENT, paymentRequest } from "@/lib/wallet";
 import type { BidView, PublicAuction, SellerView } from "@/lib/views";
+import LocalTime from "@/app/components/LocalTime";
 
-const clock = (ms: number) => new Date(ms).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 /** 3600 → "1 hour", 259200 → "3 days". */
 function span(seconds: number): string {
@@ -335,7 +335,7 @@ export default function DealRoom({ initial, serverNow }: { initial: PublicAuctio
               {deal.state === "funding" && seller.bond && <BondFunding bond={seller.bond} />}
               {deal.state === "open" && (
                 <p className="small" id="seller-waiting-payment">
-                  <strong>Your bond is in. Now send the buyer the deal link.</strong> The offer stands until {clock(deal.ends_at)}. When their payment
+                  <strong>Your bond is in. Now send the buyer the deal link.</strong> The offer stands until <LocalTime ms={deal.ends_at} />. When their payment
                   is in a block, the price moves into escrow and this page tells you what to do next.
                 </p>
               )}
@@ -522,7 +522,7 @@ function BondFunding({ bond }: { bond: NonNullable<SellerView["bond"]> }) {
               : received > 0
                 ? `${formatCoins(received)} TAZ has arrived; ${formatCoins(bond.required - received)} TAZ more is needed.`
                 : "Nothing has arrived yet."}{" "}
-            If the bond is not here by {clock(bond.wait_until)}, the deal is cancelled.
+            If the bond is not here by <LocalTime ms={bond.wait_until} />, the deal is cancelled.
           </p>
         </div>
       </div>

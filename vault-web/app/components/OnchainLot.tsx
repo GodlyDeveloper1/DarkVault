@@ -8,11 +8,12 @@
 //
 // Each arrow is the VaultReactor on the Reactive Network reacting to an event
 // on one chain and calling a contract on another. No server, no keeper.
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { EVM_CHAINS } from "vault-core";
 import { claimLot, explorerAddress, explorerTx, hasEvmWallet, lockLot, reactorLink, relayOutcome } from "@/lib/evmWallet";
 import type { SignedOutcome } from "@/lib/types";
 import type { PublicAuction } from "@/lib/views";
+import LocalTime from "@/app/components/LocalTime";
 
 export type OnchainView = NonNullable<NonNullable<PublicAuction["delivery"]>["onchain"]> & {
   release?: SignedOutcome | null;
@@ -90,11 +91,11 @@ export default function OnchainLot({
       </p>
 
       <ol className="onchain-path" aria-label="Where the lot is">
-        {[
+        {([
           ["Locked", lot.locked ? EVM_CHAINS[lot.chain_id]?.name : "waiting for the seller"],
           ["Result on chain", lot.relayed ? (toWinner ? "to the winner" : "back to the seller") : homeName],
-          ["Claimed", lot.claimed_at ? new Date(lot.claimed_at).toLocaleString() : toWinner ? "the winner's to take" : "—"],
-        ].map(([name, note], i) => (
+          ["Claimed", lot.claimed_at ? <LocalTime ms={lot.claimed_at} /> : toWinner ? "the winner's to take" : "—"],
+        ] as [string, ReactNode][]).map(([name, note], i) => (
           <li key={name} className={step > i ? "done" : step === i ? "on" : undefined}>
             <span className="dot" aria-hidden="true" />
             <strong>{name}</strong>
@@ -131,7 +132,7 @@ export default function OnchainLot({
         <div className="onchain-act">
           <p className="small">
             <strong>Hand it over.</strong> Put the winner&apos;s result on {homeName}. You are paid once it is there and the winner claims, or the
-            time to claim runs out. Anyone can send this, the winner too, but if nobody does by {new Date(result.valid_until * 1000).toLocaleString()} the
+            time to claim runs out. Anyone can send this, the winner too, but if nobody does by <LocalTime ms={result.valid_until * 1000} /> the
             winner is refunded with your bond.
           </p>
           <button className="primary" id="onchain-relay" disabled={!!busy} onClick={() => relay(result, "Sending the result")}>

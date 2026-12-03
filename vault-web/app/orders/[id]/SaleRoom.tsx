@@ -56,6 +56,7 @@ import { sellerKeyFor } from "@/lib/sellerKey";
 import { loadTickets, mayOpenByHand, parseTicketFile, saveTicket, ticketFile, tokenOf, WALLET_EVENT, type Ticket } from "@/lib/tickets";
 import { loadWallet, OPEN_EVENT, paymentRequest } from "@/lib/wallet";
 import type { BidView, PublicAuction, SellerView } from "@/lib/views";
+import LocalTime, { WITH_SECONDS } from "@/app/components/LocalTime";
 
 const STANDING: Record<string, string> = {
   won: "You won a unit.",
@@ -72,7 +73,6 @@ const BOARD: Record<string, string> = { counted: "counted", "no-deposit": "no de
 /** How long this browser waits for the time lock to open its order before opening it from the ticket. */
 const UNLOCK_PATIENCE_MS = 20_000;
 
-const clockTime = (ms: number) => new Date(ms).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
 /** 3600 → "1 hour", 259200 → "3 days". */
 function span(seconds: number): string {
@@ -509,7 +509,7 @@ export default function SaleRoom({ initial, serverNow }: { initial: PublicAuctio
               <p className="muted small" style={{ margin: 0 }}>
                 Each order is encrypted, in the buyer&apos;s browser, to round <span className="mono">{lock.round}</span> of{" "}
                 {testBeacon ? "a test beacon" : "the drand network (the League of Entropy, about twenty independent organisations)"}. That round is
-                signed at <span className="mono">{clockTime(lock.opens_at)}</span>, just after the sale closes, and its signature is the only key.{" "}
+                signed at <span className="mono"><LocalTime ms={lock.opens_at} options={WITH_SECONDS} /></span>, just after the sale closes, and its signature is the only key.{" "}
                 {lock.beacon ? "It has been signed, and the orders were opened with it." : "Until then it does not exist, so no order can be opened: not by this site, not by anyone."}
               </p>
             </div>
@@ -658,7 +658,7 @@ function BondFunding({ bond, units }: { bond: NonNullable<SellerView["bond"]>; u
               : received > 0
                 ? `${formatCoins(received)} TAZ has arrived; ${formatCoins(bond.required - received)} TAZ more is needed.`
                 : "Nothing has arrived yet."}{" "}
-            If the bond is not here by {new Date(bond.wait_until).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}, the
+            If the bond is not here by <LocalTime ms={bond.wait_until} />, the
             sale is cancelled.
           </p>
         </div>
