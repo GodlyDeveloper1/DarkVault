@@ -28,4 +28,7 @@ const selectors = { setReactor: sel("setReactor(address)"), mint: sel("mint()"),
 const template = fs.readFileSync(path.join(__dirname, "page.html"), "utf8");
 const out = template.replace("/*BYTECODE*/ {}", JSON.stringify(bytecode)).replace("/*SELECTORS*/ {}", JSON.stringify(selectors));
 fs.writeFileSync(path.join(__dirname, "index.html"), out);
+// For ?burner (burner.js): ethers, served next to the page so nothing comes from a CDN.
+const ethersDir = path.join(__dirname, "..", "node_modules", "ethers");
+fs.copyFileSync(path.join(ethersDir, "dist", "ethers.umd.min.js"), path.join(__dirname, "ethers.umd.min.js"));
 console.log("deploy/index.html written. Open http://localhost:4100 with your wallet extension.");

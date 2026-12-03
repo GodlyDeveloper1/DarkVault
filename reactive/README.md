@@ -7,6 +7,8 @@ appears anywhere.
 
 Built for the [Reactive Omni Buildathon](https://dorahacks.io/hackathon/reactive-omni-buildathon).
 
+**Live on testnets:** the deployed addresses and every transaction of a complete sale are in [DEPLOYMENTS.md](DEPLOYMENTS.md).
+
 ## Why it needs Reactive
 
 Dark Vault settles on Zcash, where everything is shielded. The thing being sold lives on an EVM chain. Something has to carry

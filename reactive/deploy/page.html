@@ -37,7 +37,8 @@
   <p class="kicker">Dark Vault × Reactive Network</p>
   <h1>Deploy The Onchain Lot Contracts</h1>
   <p class="muted">Every step is one transaction you sign in your wallet. Nothing here asks for a private key. What you deploy is remembered in this browser, so you can stop and come back.</p>
-  <p class="muted">You need a little Base Sepolia ETH and Ethereum Sepolia ETH. Step 5 turns some Base Sepolia ETH into lREACT for Reactive Lasna.</p>
+  <p class="muted">You need about 0.035 Base Sepolia ETH and 0.01 Ethereum Sepolia ETH. Step 5 turns some Base Sepolia ETH into lREACT for Reactive Lasna.</p>
+  <div id="burner" class="step" style="display:none"></div>
   <div id="steps"></div>
   <div class="step" style="animation-delay:.1s">
     <h3>Start over</h3>
@@ -45,6 +46,10 @@
     <button id="reset">Forget</button>
   </div>
 </main>
+<script>
+// ?burner: a throwaway testnet key in this browser instead of a wallet extension (burner.js).
+if (new URLSearchParams(location.search).has("burner")) document.write('<script src="ethers.umd.min.js"><\/script><script src="burner.js"><\/script>');
+</script>
 <script>
 const BYTECODE = /*BYTECODE*/ {};
 const SEL = /*SELECTORS*/ {};
@@ -116,10 +121,10 @@ const STEPS = [
     run: async () => (S.lockerEth = await deploy(11155111, BYTECODE.LotLocker, lockerArgs(11155111), "0.003")), chain: 11155111 },
   { id: "outcomes", title: "4. VaultOutcomes on Base Sepolia", body: "Takes signed results, and the Reactive Network's reports. Funded with 0.003 ETH for callbacks.", needs: ["reporter"],
     run: async () => (S.outcomes = await deploy(84532, BYTECODE.VaultOutcomes, outcomesArgs(S.reporter.address), "0.003")), chain: 84532 },
-  { id: "faucet", title: "5. lREACT for Reactive Lasna (optional)", body: "Sends 0.05 Base Sepolia ETH to Reactive's faucet, which pays 5 lREACT to the same account on Lasna. Skip it if you already have lREACT.",
-    run: async () => (S.faucet = await send(84532, { to: LASNA_FAUCET_BASE, value: hex(wei("0.05")) })), chain: 84532, skippable: true },
-  { id: "reactor", title: "6. VaultReactor on Reactive Lasna", body: "The reactive contract. It subscribes to both lockers and to VaultOutcomes as it is deployed. Funded with 2 lREACT.", needs: ["lockerBase", "lockerEth", "outcomes"],
-    run: async () => (S.reactor = await deploy(5318007, BYTECODE.VaultReactor, reactorArgs(), "2")), chain: 5318007 },
+  { id: "faucet", title: "5. lREACT for Reactive Lasna (optional)", body: "Sends 0.02 Base Sepolia ETH to Reactive's faucet, which pays 2 lREACT to the same account on Lasna. Skip it if you already have lREACT.",
+    run: async () => (S.faucet = await send(84532, { to: LASNA_FAUCET_BASE, value: hex(wei("0.02")) })), chain: 84532, skippable: true },
+  { id: "reactor", title: "6. VaultReactor on Reactive Lasna", body: "The reactive contract. It subscribes to both lockers and to VaultOutcomes as it is deployed. Funded with 1 lREACT for its reactions.", needs: ["lockerBase", "lockerEth", "outcomes"],
+    run: async () => (S.reactor = await deploy(5318007, BYTECODE.VaultReactor, reactorArgs(), "1")), chain: 5318007 },
   { id: "wire", title: "7. Tell each contract which reactor to trust", body: "Three transactions: setReactor on both lockers and on VaultOutcomes. Each can be done once, by you only.", needs: ["reactor"],
     async run() {
       const data = SEL.setReactor + word(S.reactor.address);
@@ -171,6 +176,15 @@ VAULT_EVM_LOCKERS=84532:${S.lockerBase.address},11155111:${S.lockerEth.address}$
 }
 document.getElementById("reset").onclick = () => { if (confirm("Forget every address this page remembers?")) { S = {}; save(); render(); } };
 render();
+if (window.burner) {
+  const el = document.getElementById("burner");
+  el.style.display = "block";
+  const show = async () => {
+    const b = await window.burner.balances();
+    el.innerHTML = `<h3>Burner account (testnets only)</h3><p class="muted">This page signs with a key kept in this browser. Send it test ETH on Base Sepolia and Ethereum Sepolia, then run the steps.</p><p class="mono">${window.burner.address}</p><p class="mono muted">Base Sepolia ${b[84532]} ETH · Ethereum Sepolia ${b[11155111]} ETH · Lasna ${b[5318007]} lREACT</p>`;
+  };
+  show(); setInterval(show, 15000);
+}
 </script>
 </body>
 </html>
